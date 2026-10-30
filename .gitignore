@@ -1,0 +1,21 @@
+# Composer dependencies
+/vendor/
+
+# Environment and secrets
+.env
+.env.*
+
+# Client spreadsheets
+*.xlsx
+*.xls
+*.csv
+
+# Generated documents
+*.pdf
+*.zip
+
+# Logs
+*.log
+
+# Editor files
+.vscode/
