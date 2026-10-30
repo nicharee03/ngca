@@ -1,0 +1,109 @@
+
+.ngca-app {
+    box-sizing: border-box;
+    max-width: 780px;
+    margin: 50px auto;
+    padding: 40px;
+    background: #fff;
+    color: #222;
+    font-family: Arial, sans-serif;
+}
+
+.ngca-app *,
+.ngca-app *::before,
+.ngca-app *::after {
+    box-sizing: inherit;
+}
+
+.ngca-header {
+    text-align: center;
+    margin-bottom: 55px;
+}
+
+.ngca-header h1 {
+    margin: 0 0 8px;
+    font-size: 36px;
+    font-weight: 400;
+    letter-spacing: 5px;
+}
+
+.ngca-header p {
+    margin: 0 0 10px;
+    font-size: 13px;
+    letter-spacing: 2px;
+}
+
+.ngca-field {
+    margin-bottom: 30px;
+}
+
+.ngca-field label {
+    display: block;
+    margin-bottom: 12px;
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.ngca-selectors {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+}
+
+.ngca-selectors select {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #aaa;
+    border-radius: 6px;
+    background: #fff;
+    color: #222;
+}
+
+.ngca-upload {
+    padding: 35px 20px;
+    text-align: center;
+    border: 2px dashed #bbc4d4;
+    border-radius: 10px;
+    background: #fafbff;
+}
+
+.ngca-upload input {
+    max-width: 100%;
+}
+
+.ngca-button {
+    display: block;
+    width: 220px;
+    margin: 40px auto 15px;
+    padding: 15px;
+    border: 0;
+    border-radius: 5px;
+    background: #5010bc;
+    color: #fff;
+    font-size: 18px;
+}
+
+.ngca-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.ngca-hint {
+    text-align: center;
+    font-size: 13px;
+    color: #666;
+}
+
+@media (max-width: 600px) {
+    .ngca-app {
+        padding: 20px;
+    }
+
+    .ngca-selectors {
+        grid-template-columns: 1fr;
+    }
+
+    .ngca-header h1 {
+        font-size: 27px;
+    }
+}

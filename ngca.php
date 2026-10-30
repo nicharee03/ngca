@@ -1,39 +1,41 @@
-
 <?php
 /**
- * Plugin Name: Client Document Generator
- * Description: Generate client PDF documents from CSV and Excel files.
- * Version: 0.1.0
+ * Plugin Name: Nell Gwynn Document Generator
+ * Description: Client document generation from Excel workbooks.
+ * Version: 0.3.0
+ * Requires PHP: 8.3
  * Author: NGCA
+ * Text Domain: ngca
  */
+declare(strict_types=1);
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-add_action('admin_menu', 'ngca_register_admin_menu');
+define('NGCA_VERSION', '0.3.0');
+define('NGCA_PLUGIN_PATH', plugin_dir_path(__FILE__));
+define('NGCA_PLUGIN_URL', plugin_dir_url(__FILE__));
 
-function ngca_register_admin_menu() {
-    add_menu_page(
-        'Client Document Generator',
-        'Document Generator',
-        'manage_options',
-        'ngca-generator',
-        'ngca_render_admin_page',
-        'dashicons-media-document',
-        25
-    );
+$autoload = NGCA_PLUGIN_PATH . 'vendor/autoload.php';
+
+if (!is_readable($autoload)) {
+    add_action('admin_notices', static function (): void {
+        if (current_user_can('manage_options')) {
+            echo '<div class="notice notice-error"><p>';
+            echo esc_html(
+                'Document Generator dependencies are missing. Run Composer install.'
+            );
+            echo '</p></div>';
+        }
+    });
+
+    return;
 }
 
-function ngca_render_admin_page() {
-    if (!current_user_can('manage_options')) {
-        return;
-    }
-    ?>
-    <div class="wrap">
-        <h1>Client Document Generator</h1>
-        <p>Welcome to your document generation dashboard.</p>
-        <p>CSV/Excel upload and PDF generation will be added here.</p>
-    </div>
-    <?php
-}
+require_once $autoload;
+
+add_action('plugins_loaded', static function (): void {
+    $plugin = new \NGCA\Plugin();
+    $plugin->register();
+});
