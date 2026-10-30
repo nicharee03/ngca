@@ -1,9 +1,9 @@
 <?php
 declare(strict_types=1);
 
-namespace NGCA\Frontend;
+namespace NGCA\Shortcodes;
 
-final class DocumentGeneratorPage
+final class GeneratorShortcode
 {
     public function render(): string
     {
