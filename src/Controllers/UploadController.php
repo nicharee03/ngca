@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace NGCA\Controllers;
 
-use NGCA\Services\SpreadsheetReader;
+use NGCA\Services\DataExtractor;
+use NGCA\Services\StatementCalculator;
 use RuntimeException;
 use Throwable;
 
@@ -21,7 +22,11 @@ final class UploadController
     public function handle(): void
     {
         if (!current_user_can('manage_options')) {
-            wp_die('You do not have permission to upload spreadsheets.', 'Access denied', ['response' => 403]);
+            wp_die(
+                'You do not have permission to upload spreadsheets.',
+                'Access denied',
+                ['response' => 403]
+            );
         }
 
         check_admin_referer('ngca_upload_excel', 'ngca_nonce');
@@ -30,66 +35,187 @@ final class UploadController
             wp_get_referer() ?: home_url('/'),
             home_url('/')
         );
-        $redirect = remove_query_arg(['ngca_status', 'ngca_message', 'ngca_apt_rows', 'ngca_payment_rows'], $redirect);
+
+        $redirect = remove_query_arg([
+            'ngca_status',
+            'ngca_message',
+            'ngca_apt_rows',
+            'ngca_payment_rows',
+            'ngca_sheet_count',
+            'ngca_total_rows',
+            'ngca_owner_rows',
+            'ngca_booking_rows',
+            'ngca_analysis',
+            'ngca_owner_count',
+            'ngca_apartment_count',
+            'ngca_matched',
+            'ngca_missing',
+            'ngca_duplicates',
+            'ngca_ambiguous',
+            'ngca_income_count',
+            'ngca_invoice_count',
+            'ngca_future_count',
+            'ngca_calculated_count',
+            'ngca_job',
+        ], $redirect);
 
         try {
-            $month = isset($_POST['ngca_month']) ? absint(wp_unslash($_POST['ngca_month'])) : 0;
-            $year = isset($_POST['ngca_year']) ? absint(wp_unslash($_POST['ngca_year'])) : 0;
-            if ($month < 1 || $month > 12 || $year < 2020 || $year > 2100) {
-                throw new RuntimeException('Select a valid month and year.');
+            $month = isset($_POST['ngca_month'])
+                ? absint(wp_unslash($_POST['ngca_month']))
+                : 0;
+
+            $year = isset($_POST['ngca_year'])
+                ? absint(wp_unslash($_POST['ngca_year']))
+                : 0;
+
+            if (
+                $month < 1 ||
+                $month > 12 ||
+                $year < 2020 ||
+                $year > 2100
+            ) {
+                throw new RuntimeException(
+                    'Select a valid month and year.'
+                );
             }
 
-            if (!isset($_FILES['ngca_excel']) || !is_array($_FILES['ngca_excel'])) {
-                throw new RuntimeException('Choose an Excel file.');
+            $paths = [];
+
+            foreach ([
+                'ngca_owners' => 'Apartment List',
+                'ngca_bookings' => 'Bookings & Invoices',
+            ] as $field => $label) {
+
+                if (
+                    !isset($_FILES[$field]) ||
+                    !is_array($_FILES[$field])
+                ) {
+                    throw new RuntimeException(
+                        'Choose ' . $label . '.'
+                    );
+                }
+
+                $upload = $_FILES[$field];
+
+                if (
+                    is_array($upload['error'] ?? null) ||
+                    (int) ($upload['error'] ?? UPLOAD_ERR_NO_FILE)
+                        !== UPLOAD_ERR_OK
+                ) {
+                    throw new RuntimeException(
+                        'The upload failed: ' . $label . '.'
+                    );
+                }
+
+                $tmp = $upload['tmp_name'] ?? null;
+                $filename = $upload['name'] ?? null;
+                $size = $upload['size'] ?? null;
+
+                if (
+                    !is_string($tmp) ||
+                    !is_uploaded_file($tmp) ||
+                    !is_string($filename) ||
+                    !is_numeric($size)
+                ) {
+                    throw new RuntimeException(
+                        'Invalid upload: ' . $label . '.'
+                    );
+                }
+
+                if (
+                    (int) $size <= 0 ||
+                    (int) $size > self::MAX_FILE_BYTES
+                ) {
+                    throw new RuntimeException(
+                        $label . ' must be smaller than 10 MB.'
+                    );
+                }
+
+                if (
+                    strtolower(
+                        pathinfo($filename, PATHINFO_EXTENSION)
+                    ) !== 'xlsx'
+                ) {
+                    throw new RuntimeException(
+                        $label . ' must be an .xlsx workbook.'
+                    );
+                }
+
+                $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($tmp);
+
+                if (!in_array($mime, [
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    'application/zip',
+                    'application/octet-stream',
+                ], true)) {
+                    throw new RuntimeException(
+                        $label . ' is not a valid .xlsx workbook.'
+                    );
+                }
+
+                $paths[$field] = $tmp;
             }
 
-            $upload = $_FILES['ngca_excel'];
-            if (is_array($upload['error'] ?? null) || (int) ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-                throw new RuntimeException('The Excel upload failed. Please select the file again.');
+            // Extract and match all apartment records.
+            $extractor = new DataExtractor();
+
+            $apartments = $extractor->extractApartments(
+                $paths['ngca_owners'],
+                $paths['ngca_bookings']
+            );
+
+            // Excel records are already filtered by statement period.
+            $statements = (new StatementCalculator())
+                ->calculate($apartments);
+
+            if (empty($statements)) {
+                throw new RuntimeException(
+                    'No apartment statements were found.'
+                );
             }
 
-            $tmp = $upload['tmp_name'] ?? null;
-            $filename = $upload['name'] ?? null;
-            $size = $upload['size'] ?? null;
-            if (!is_string($tmp) || !is_uploaded_file($tmp) || !is_string($filename) || !is_numeric($size)) {
-                throw new RuntimeException('Invalid upload.');
-            }
-            if ((int) $size <= 0 || (int) $size > self::MAX_FILE_BYTES) {
-                throw new RuntimeException('The Excel file must be smaller than 10 MB.');
-            }
-            if (strtolower(pathinfo($filename, PATHINFO_EXTENSION)) !== 'xlsx') {
-                throw new RuntimeException('Upload an .xlsx Excel workbook.');
-            }
+            // Create a private batch job.
+            // PDF generation happens in separate AJAX requests.
 
-            $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($tmp);
-            if (!in_array($mime, [
-                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                'application/zip',
-                'application/octet-stream',
-            ], true)) {
-                throw new RuntimeException('The selected file is not a valid .xlsx workbook.');
-            }
+            // TEMPORARY: Generate PDFs for apartment 023 only.
+            // $statements = array_intersect_key($statements, ['023' => true]);
 
-            $counts = (new SpreadsheetReader())->countPopulatedRows($tmp);
-            // PHP removes the uploaded temporary file after this request.
-            // Only counts are placed in the redirect URL; no client details are stored.
+            $job = BatchController::createJob($statements);
+
+            BatchController::setPeriod(
+                $job,
+                $month,
+                $year
+            );
+
+            // Redirect to the generator page.
+            // JavaScript starts the batch and displays progress.
             wp_safe_redirect(add_query_arg([
-                'ngca_status' => 'success',
-                'ngca_sheet_count' => count($counts),
-                'ngca_total_rows' => array_sum($counts),
+                'ngca_job' => $job,
             ], $redirect));
+
             exit;
+
         } catch (RuntimeException $error) {
             $message = $error->getMessage();
+
         } catch (Throwable $error) {
-            // Avoid logging workbook contents or revealing exception internals to visitors.
-            $message = 'Could not read this workbook. Check that it is a valid .xlsx file.';
+            error_log(
+                'NGCA batch creation error: ' .
+                get_class($error) . ': ' .
+                $error->getMessage()
+            );
+
+            $message =
+                'Could not prepare the statements. ' .
+                'Check the server error log for details.';
         }
 
         wp_safe_redirect(add_query_arg([
             'ngca_status' => 'error',
             'ngca_message' => $message,
         ], $redirect));
+
         exit;
     }
 }

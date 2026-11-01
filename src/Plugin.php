@@ -27,6 +27,7 @@ final class Plugin
         // Register the Excel upload handler.
         $uploadController = new UploadController();
         $uploadController->register();
+        (new \NGCA\Controllers\BatchController())->register();
     }
 
     public function registerAssets(): void

@@ -1,0 +1,401 @@
+<?php
+
+declare(strict_types=1);
+
+namespace NGCA\Services;
+
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
+use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
+use RuntimeException;
+
+final class StatementPdfGenerator
+{
+    private const TEMPLATE = 'resources/statement-template.xlsx';
+
+    public function generate(
+        array $statement,
+        int $month,
+        int $year
+    ): string {
+        $pluginDir = dirname(__DIR__, 2);
+        $templatePath = $pluginDir . '/' . self::TEMPLATE;
+
+        if (!is_file($templatePath)) {
+            throw new RuntimeException('Statement template not found.');
+        }
+
+        $workbook = IOFactory::load($templatePath);
+        $sheet = $workbook->getActiveSheet();
+
+        // Increase font sizes.
+        $sheet->getStyle('A8:D24')->getFont()->setSize(11);
+        $sheet->getStyle('A29:D49')->getFont()->setSize(10);
+
+        $apt = (string) $statement['apartment'];
+        $details = $statement['details'] ?? [];
+        $totals = $statement['totals'] ?? [];
+
+        $name = trim(implode(' ', array_filter([
+            $details['salutation'] ?? '',
+            $details['first_name'] ?? '',
+            $details['last_name'] ?? '',
+        ], static fn ($value) => trim((string) $value) !== '')));
+
+        // Original template: recipient, property and statement period.
+        $sheet->setCellValue(
+            'A8',
+            'For the Attention of: ' . $name
+        );
+
+        $sheet->setCellValue(
+            'A9',
+            sprintf(
+                'PROPERTY: FLAT %s, Nell Gwynn House, Sloane Avenue, London, SW3 3AU',
+                $apt
+            )
+        );
+
+        $sheet->setCellValue(
+            'C10',
+            strtoupper(date('M', mktime(0, 0, 0, $month, 1)))
+        );
+
+        $sheet->setCellValue('D10', $year);
+
+        // Financial fields from the calculated statement.
+        $sheet->setCellValue(
+            'D14',
+            -(float) ($totals['agency_commission'] ?? 0)
+        );
+
+        $sheet->setCellValue(
+            'B20',
+            (float) ($totals['invoice_vat'] ?? 0)
+        );
+
+        $sheet->setCellValue(
+            'C20',
+            (float) ($totals['invoice_gross'] ?? 0)
+        );
+
+        // Use the calculator's rounded financial totals.
+        $sheet->setCellValue(
+            'C17',
+            (float) ($totals['ngca_commission'] ?? 0)
+        );
+
+        $sheet->setCellValue(
+            'C18',
+            (float) ($totals['commission_vat'] ?? 0)
+        );
+
+        $sheet->setCellValue(
+            'C19',
+            round(
+                (float) ($totals['ngca_commission'] ?? 0) +
+                (float) ($totals['commission_vat'] ?? 0),
+                2
+            )
+        );
+
+        $sheet->setCellValue(
+            'C21',
+            (float) ($totals['total_deductions'] ?? 0)
+        );
+
+        $sheet->setCellValue(
+            'D23',
+            (float) ($totals['net_payment_due'] ?? 0)
+        );
+
+        $sheet->setCellValue('A30', 'Apartment ' . $apt);
+        $sheet->setCellValue('A41', 'Apartment ' . $apt);
+
+        // Clear the example current-booking data.
+        for ($row = 32; $row <= 37; $row++) {
+            foreach (['A', 'B', 'C', 'D'] as $column) {
+                $sheet->setCellValue($column . $row, null);
+            }
+        }
+
+        // Clear the example future-booking data.
+        for ($row = 43; $row <= 48; $row++) {
+            foreach (['A', 'B', 'C', 'D'] as $column) {
+                $sheet->setCellValue($column . $row, null);
+            }
+        }
+
+        $currentBookings = $statement['income'] ?? [];
+        $futureBookings = $statement['future_bookings'] ?? [];
+
+        // Expand the current bookings table if it contains
+        // more than the six rows in the original template.
+        $extraCurrentRows = max(
+            0,
+            count($currentBookings) - 6
+        );
+
+        if ($extraCurrentRows > 0) {
+            $this->expandBookingRows(
+                $sheet,
+                38,
+                37,
+                $extraCurrentRows
+            );
+        }
+
+        // Inserting current-booking rows moves the future
+        // bookings table further down the worksheet.
+        $futureStartRow = 43 + $extraCurrentRows;
+
+        // Expand the future bookings table if necessary.
+        $extraFutureRows = max(
+            0,
+            count($futureBookings) - 6
+        );
+
+        if ($extraFutureRows > 0) {
+            $this->expandBookingRows(
+                $sheet,
+                49 + $extraCurrentRows,
+                48 + $extraCurrentRows,
+                $extraFutureRows
+            );
+        }
+
+        // Populate all booking records.
+        $this->fillBookings(
+            $sheet,
+            $currentBookings,
+            32
+        );
+
+        $this->fillBookings(
+            $sheet,
+            $futureBookings,
+            $futureStartRow
+        );
+
+        // Expand the print area to include inserted rows.
+        $lastRow = 60 +
+            $extraCurrentRows +
+            $extraFutureRows;
+
+        $sheet->getPageSetup()
+            ->setPaperSize(PageSetup::PAPERSIZE_A4)
+            ->setOrientation(PageSetup::ORIENTATION_PORTRAIT)
+            ->setFitToWidth(1)
+            ->setFitToHeight(1)
+            ->setFitToPage(true);
+
+        $sheet->getPageSetup()->setPrintArea(
+            'A1:D' . $lastRow
+        );
+
+        $sheet->getPageMargins()
+            ->setLeft(0.2)
+            ->setRight(0.2)
+            ->setTop(0.2)
+            ->setBottom(0.2);
+
+        $sheet->getPageSetup()
+            ->setHorizontalCentered(true);
+
+        // Create a private temporary directory.
+        $directory = sys_get_temp_dir() .
+            '/ngca-' . bin2hex(random_bytes(12));
+
+        if (!mkdir($directory, 0700) && !is_dir($directory)) {
+            $workbook->disconnectWorksheets();
+
+            throw new RuntimeException(
+                'Unable to create temporary PDF directory.'
+            );
+        }
+
+        $xlsxPath = $directory . '/statement.xlsx';
+        $pdfPath = $directory . '/statement.pdf';
+
+        try {
+            $writer = IOFactory::createWriter(
+                $workbook,
+                'Xlsx'
+            );
+
+            $writer->save($xlsxPath);
+
+            $workbook->disconnectWorksheets();
+
+            // Use a separate LibreOffice profile for
+            // each PDF conversion.
+            $profile = $directory . '/lo-profile';
+
+            $command =
+                'timeout 60s libreoffice ' .
+                '-env:UserInstallation=' .
+                escapeshellarg('file://' . $profile) . ' ' .
+                '--headless --convert-to pdf ' .
+                '--outdir ' . escapeshellarg($directory) . ' ' .
+                escapeshellarg($xlsxPath) . ' 2>&1';
+
+            $output = [];
+            $exitCode = 0;
+
+            exec($command, $output, $exitCode);
+
+            if ($exitCode !== 0 || !is_file($pdfPath)) {
+                throw new RuntimeException(
+                    'Unable to convert the statement template to PDF.'
+                );
+            }
+
+            $pdf = file_get_contents($pdfPath);
+
+            if (
+                $pdf === false ||
+                substr($pdf, 0, 5) !== '%PDF-'
+            ) {
+                throw new RuntimeException(
+                    'The PDF conversion produced an invalid file.'
+                );
+            }
+
+            return $pdf;
+
+        } finally {
+            $workbook->disconnectWorksheets();
+
+            // Remove generated Excel/PDF files and
+            // the temporary LibreOffice profile.
+            $this->removeDirectory($directory);
+        }
+    }
+
+    /**
+     * Insert additional booking rows while preserving
+     * the original Excel template's formatting.
+     */
+    private function expandBookingRows(
+        Worksheet $sheet,
+        int $insertBeforeRow,
+        int $copyFromRow,
+        int $numberOfRows
+    ): void {
+        if ($numberOfRows <= 0) {
+            return;
+        }
+
+        // Insert new rows without deleting existing
+        // totals, notes or subsequent sections.
+        $sheet->insertNewRowBefore(
+            $insertBeforeRow,
+            $numberOfRows
+        );
+
+        // Copy the original booking-row style.
+        for ($i = 0; $i < $numberOfRows; $i++) {
+            $newRow = $insertBeforeRow + $i;
+
+            foreach (['A', 'B', 'C', 'D'] as $column) {
+                $sheet->duplicateStyle(
+                    $sheet->getStyle(
+                        $column . $copyFromRow
+                    ),
+                    $column . $newRow
+                );
+            }
+
+            // Preserve the original row height.
+            $sheet->getRowDimension($newRow)
+                ->setRowHeight(
+                    $sheet->getRowDimension($copyFromRow)
+                        ->getRowHeight()
+                );
+        }
+    }
+
+    /**
+     * Populate booking rows in the Excel template.
+     */
+    private function fillBookings(
+        Worksheet $sheet,
+        array $bookings,
+        int $startRow
+    ): void {
+        foreach (array_values($bookings) as $index => $booking) {
+            $row = $startRow + $index;
+
+            // Booking confirmation number.
+            $sheet->setCellValue(
+                'A' . $row,
+                (string) ($booking['confirmation'] ?? '')
+            );
+
+            // Arrival and departure dates.
+            foreach ([
+                'B' => 'arrival',
+                'C' => 'departure',
+            ] as $column => $field) {
+                $value = $booking[$field] ?? null;
+
+                if ($value !== null && $value !== '') {
+                    if ($value instanceof \DateTimeInterface) {
+                        $value = Date::PHPToExcel($value);
+                    }
+
+                    if (!is_numeric($value)) {
+                        throw new RuntimeException(
+                            'Invalid booking date in the spreadsheet.'
+                        );
+                    }
+
+                    $sheet->setCellValue(
+                        $column . $row,
+                        (float) $value
+                    );
+
+                    $sheet->getStyle($column . $row)
+                        ->getNumberFormat()
+                        ->setFormatCode('dd/mm/yyyy');
+                }
+            }
+
+            // Booking income.
+            $sheet->setCellValue(
+                'D' . $row,
+                (float) ($booking['amount'] ?? 0)
+            );
+        }
+    }
+
+    /**
+     * Remove temporary Excel/PDF files and folders.
+     */
+    private function removeDirectory(
+        string $directory
+    ): void {
+        if (!is_dir($directory)) {
+            return;
+        }
+
+        $items = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator(
+                $directory,
+                \FilesystemIterator::SKIP_DOTS
+            ),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+
+        foreach ($items as $item) {
+            if ($item->isDir()) {
+                rmdir($item->getPathname());
+            } else {
+                unlink($item->getPathname());
+            }
+        }
+
+        rmdir($directory);
+    }
+}
