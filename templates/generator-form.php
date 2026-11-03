@@ -228,7 +228,7 @@ $reportFields = [
     $ngcaBatch = null;
 
     if (
-        current_user_can('manage_options') &&
+        current_user_can('ngca_generate_documents') &&
         preg_match('/^[a-f0-9]{32}$/', $ngcaJob)
     ) {
         $ngcaBatch = \NGCA\Controllers\BatchController::frontendConfig(
