@@ -21,7 +21,7 @@ final class UploadController
 
     public function handle(): void
     {
-        if (!current_user_can('manage_options')) {
+        if (!current_user_can('ngca_generate_documents')) {
             wp_die(
                 'You do not have permission to upload spreadsheets.',
                 'Access denied',

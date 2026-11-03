@@ -5,17 +5,26 @@ namespace NGCA;
 
 use NGCA\Controllers\UploadController;
 use NGCA\Shortcodes\GeneratorShortcode;
+use NGCA\Controllers\LoginController;
+use NGCA\Controllers\StaffController;
+use NGCA\Services\StaffAccess;
+use NGCA\Shortcodes\LogoutShortcode;
 
 final class Plugin
 {
     public function register(): void
     {
-        // Register the document generator shortcode.
+        // Register the shortcodes.
         $generator = new GeneratorShortcode();
 
         add_shortcode(
             'ngca_generator',
             [$generator, 'render']
+        );
+
+        add_shortcode(
+            'ngca_logout',
+            [(new LogoutShortcode()), 'render']
         );
 
         // Register frontend assets.
@@ -24,10 +33,13 @@ final class Plugin
             [$this, 'registerAssets']
         );
 
-        // Register the Excel upload handler.
+        // Register
         $uploadController = new UploadController();
         $uploadController->register();
         (new \NGCA\Controllers\BatchController())->register();
+        (new LoginController())->register();
+        (new StaffAccess())->register();
+        (new StaffController())->register();
     }
 
     public function registerAssets(): void

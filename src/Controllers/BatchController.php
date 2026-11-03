@@ -159,7 +159,7 @@ final class BatchController
      */
     public function processNext(): void
     {
-        if (!current_user_can('manage_options')) {
+        if (!current_user_can('ngca_generate_documents')) {
             wp_send_json_error(
                 ['message' => 'Access denied.'],
                 403
@@ -407,7 +407,7 @@ final class BatchController
      */
     public function download(): void
     {
-        if (!current_user_can('manage_options')) {
+        if (!current_user_can('ngca_generate_documents')) {
             wp_die(
                 'Access denied.',
                 'Error',

@@ -7,8 +7,18 @@ final class GeneratorShortcode
 {
     public function render(): string
     {
-        if (!current_user_can('manage_options')) {
-            return '<p>Access restricted to authorised administrators.</p>';
+        if (!is_user_logged_in()) {
+            return sprintf(
+                '<div class="ngca-login" style="text-align:center;">
+                    <p>Please sign in to access the Document Generator.</p>
+                    <p><a class="ngca-login-button" href="%s">Log in</a></p>
+                </div>',
+                esc_url(home_url('/login/'))
+            );
+        }
+
+        if (!current_user_can('ngca_generate_documents')) {
+            return '<p>You do not have permission to access the Document Generator.</p>';
         }
 
         wp_enqueue_style('ngca-generator');
