@@ -40,6 +40,9 @@ final class InvoicePdfGenerator
         $workbook = IOFactory::load($templatePath);
         $sheet = $workbook->getActiveSheet();
 
+        $sheet->setCellValue('D9', 'Invoice no.: Pending');
+        $sheet->setCellValue('D10', 'Date Created: ' . wp_date('d/m/Y'));
+
         $apt = (string) ($statement['apartment'] ?? '');
         $details = $statement['details'] ?? [];
         $totals = $statement['totals'] ?? [];
