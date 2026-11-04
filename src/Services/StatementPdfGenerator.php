@@ -38,7 +38,6 @@ final class StatementPdfGenerator
         $totals = $statement['totals'] ?? [];
 
         $name = trim(implode(' ', array_filter([
-            $details['salutation'] ?? '',
             $details['first_name'] ?? '',
             $details['last_name'] ?? '',
         ], static fn ($value) => trim((string) $value) !== '')));
