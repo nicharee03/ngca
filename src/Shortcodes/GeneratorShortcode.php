@@ -39,7 +39,7 @@ final class GeneratorShortcode
         ];
 
         $currentYear = (int) wp_date('Y');
-        $years = range($currentYear - 1, $currentYear + 2);
+        $years = range($currentYear, $currentYear + 3);
 
         ob_start();
 
