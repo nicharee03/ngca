@@ -29,7 +29,6 @@ final class StatementCalculator
             $invoiceVat = 0;
             $invoiceGross = 0;
             $futureIncome = 0;
-
             $balanceBroughtForward = 0;
 
             foreach ($balances as $balance) {
@@ -109,16 +108,24 @@ final class StatementCalculator
             );
 
             // Agency commission is already included in invoices.
-            $totalDeductions =
+            $baseDeductions =
                 $invoiceGross +
                 $ngcaCommission +
                 $commissionVat;
 
+            // Payment before carried-forward balances.
             $currentNetPayment =
-                $grossIncome - $totalDeductions;
+                $grossIncome - $baseDeductions;
 
+            // Signed balances adjust total deductions.
+            // Negative balances reduce deductions.
+            // Positive balances increase deductions.
+            $totalDeductions =
+                $baseDeductions + $balanceBroughtForward;
+
+            // Final payment due to the owner.
             $netPayment =
-                $currentNetPayment + $balanceBroughtForward;
+                $grossIncome - $totalDeductions;
 
             $statements[$apt] = [
                 'apartment' => $apt,
