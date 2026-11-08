@@ -371,6 +371,15 @@ final class BatchController
                 $state
             );
 
+            // Once all PDFs have been generated, the extracted
+            if ($state['next'] >= $total) {
+                $statementsPath = $dir . '/statements.json';
+
+                if (is_file($statementsPath)) {
+                    unlink($statementsPath);
+                }
+            }
+
             flock($lock, LOCK_UN);
             fclose($lock);
 
@@ -505,7 +514,16 @@ final class BatchController
 
             header('X-Content-Type-Options: nosniff');
 
-            readfile($zipPath);
+            $bytesSent = readfile($zipPath);
+
+            if (
+                $bytesSent !== false &&
+                $bytesSent === filesize($zipPath)
+            ) {
+                // Remove the ZIP and remaining job metadata.
+                self::deleteDirectory($dir);
+            }
+
             exit;
 
         } catch (Throwable $error) {
