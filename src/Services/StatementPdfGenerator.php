@@ -106,9 +106,11 @@ final class StatementPdfGenerator
         );
 
         // Includes carried-forward balances from StatementCalculator.
+        $netPayment = (float) ($totals['net_payment_due'] ?? 0);
+
         $sheet->setCellValue(
             'D23',
-            (float) ($totals['net_payment_due'] ?? 0)
+            $netPayment
         );
 
         $sheet->setCellValue('A30', 'Apartment ' . $apt);
@@ -182,7 +184,6 @@ final class StatementPdfGenerator
          *
          * Row 19 is the expenditure subtotal.
          * Row 20 originally contains invoice charges.
-         *
          */
         $balances = $statement['balances'] ?? [];
         $balanceRowCount = count($balances);
@@ -245,6 +246,62 @@ final class StatementPdfGenerator
                 $sheet->getRowDimension($row)
                     ->setRowHeight(18);
             }
+        }
+
+        /*
+         * Update the payment message if the final balance is negative.
+         *
+         * Rows below the inserted balances have shifted down.
+         * Preserve the original template's text alignment and layout.
+         */
+        if ($netPayment < 0) {
+            $paymentRow = 23 + $balanceRowCount;
+            $messageRow = 24 + $balanceRowCount;
+
+            foreach (['A', 'B', 'C', 'D'] as $column) {
+                $paymentCell = $column . $paymentRow;
+                $paymentText = (string) $sheet
+                    ->getCell($paymentCell)
+                    ->getValue();
+
+                if (stripos($paymentText, 'PAYMENT DUE') !== false) {
+                    $sheet->setCellValue(
+                        $paymentCell,
+                        'Net PAYMENT DUE TO NGCA:'
+                    );
+
+                    $sheet->getStyle($paymentCell)
+                        ->getFont()
+                        ->getColor()
+                        ->setRGB('FF0000');
+                }
+
+                $messageCell = $column . $messageRow;
+                $messageText = (string) $sheet
+                    ->getCell($messageCell)
+                    ->getValue();
+
+                if (
+                    stripos($messageText, 'To be Paid') !== false ||
+                    stripos($messageText, 'Bank Account') !== false
+                ) {
+                    $sheet->setCellValue(
+                        $messageCell,
+                        'To be taken from your Future Bookings Income'
+                    );
+
+                    $sheet->getStyle($messageCell)
+                        ->getFont()
+                        ->getColor()
+                        ->setRGB('FF0000');
+                }
+            }
+
+            // Negative payment amount also appears in red.
+            $sheet->getStyle('D' . $paymentRow)
+                ->getFont()
+                ->getColor()
+                ->setRGB('FF0000');
         }
 
         // Include all inserted rows in the print area.
