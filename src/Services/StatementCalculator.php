@@ -21,6 +21,7 @@ final class StatementCalculator
             $income = $data['income'] ?? [];
             $invoices = $data['invoices'] ?? [];
             $futureBookings = $data['future_bookings'] ?? [];
+            $balances = $data['balances'] ?? [];
 
             $grossIncome = 0;
             $agencyCommission = 0;
@@ -28,6 +29,15 @@ final class StatementCalculator
             $invoiceVat = 0;
             $invoiceGross = 0;
             $futureIncome = 0;
+
+            $balanceBroughtForward = 0;
+
+            foreach ($balances as $balance) {
+                $balanceBroughtForward += $this->toPence(
+                    $balance['amount'] ?? null,
+                    "apartment {$apt}, carried-forward balance"
+                );
+            }
 
             foreach ($income as $booking) {
                 $grossIncome += $this->toPence(
@@ -104,8 +114,11 @@ final class StatementCalculator
                 $ngcaCommission +
                 $commissionVat;
 
-            $netPayment =
+            $currentNetPayment =
                 $grossIncome - $totalDeductions;
+
+            $netPayment =
+                $currentNetPayment + $balanceBroughtForward;
 
             $statements[$apt] = [
                 'apartment' => $apt,
@@ -113,6 +126,7 @@ final class StatementCalculator
                 'income' => $income,
                 'invoices' => $invoices,
                 'future_bookings' => $futureBookings,
+                'balances' => $balances,
 
                 'totals' => [
                     'gross_rental_income' => $grossIncome / 100,
@@ -125,6 +139,8 @@ final class StatementCalculator
                     'invoice_gross' => $invoiceGross / 100,
                     'future_income' => $futureIncome / 100,
                     'total_deductions' => $totalDeductions / 100,
+                    'net_payment_before_balance' => $currentNetPayment / 100,
+                    'balance_brought_forward' => $balanceBroughtForward / 100,
                     'net_payment_due' => $netPayment / 100,
                 ],
 
@@ -132,6 +148,7 @@ final class StatementCalculator
                     'bookings' => count($income),
                     'invoices' => count($invoices),
                     'future_bookings' => count($futureBookings),
+                    'balances' => count($balances),
                 ],
             ];
         }

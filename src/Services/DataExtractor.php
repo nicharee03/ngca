@@ -29,6 +29,7 @@ final class DataExtractor
             'income' => 0,
             'invoices' => 0,
             'future_income' => 0,
+            'balances' => 0,
         ];
 
         $ownerSheetsFound = 0;
@@ -291,6 +292,11 @@ final class DataExtractor
                             'departure' => $row['departure'] ?? null,
                             'amount' => $row['netincome'] ?? null,
                         ];
+                    } elseif ($type === 'balances') {
+                        $apartments[$apt]['balances'][] = [
+                            'description' => $row['text'] ?? '',
+                            'amount' => $row['amount'] ?? null,
+                        ];
                     }
                 }
             }
@@ -314,6 +320,7 @@ final class DataExtractor
             'income' => [],
             'invoices' => [],
             'future_bookings' => [],
+            'balances' => [],
         ];
     }
 
@@ -442,7 +449,15 @@ final class DataExtractor
      * Identify dataset type from its columns.
      */
     private function detectType(array $headers): ?string
-    {
+    {   
+        // Balances: Apt#, Text, Amount
+        if (
+            isset($headers['text']) &&
+            isset($headers['amount'])
+        ) {
+            return 'balances';
+        }
+
         // Future Income: Conf.#, Arrival, Departure, Net Income
         if (
             isset($headers['conf']) &&

@@ -6,6 +6,7 @@ namespace NGCA\Services;
 
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use RuntimeException;
@@ -42,7 +43,7 @@ final class StatementPdfGenerator
             $details['last_name'] ?? '',
         ], static fn ($value) => trim((string) $value) !== '')));
 
-        // Original template: recipient, property and statement period.
+        // Recipient, property and statement period.
         $sheet->setCellValue(
             'A8',
             'For the Attention of: ' . $name
@@ -63,7 +64,7 @@ final class StatementPdfGenerator
 
         $sheet->setCellValue('D10', $year);
 
-        // Financial fields from the calculated statement.
+        // Financial fields.
         $sheet->setCellValue(
             'D14',
             -(float) ($totals['agency_commission'] ?? 0)
@@ -104,6 +105,7 @@ final class StatementPdfGenerator
             (float) ($totals['total_deductions'] ?? 0)
         );
 
+        // Includes carried-forward balances from StatementCalculator.
         $sheet->setCellValue(
             'D23',
             (float) ($totals['net_payment_due'] ?? 0)
@@ -112,14 +114,14 @@ final class StatementPdfGenerator
         $sheet->setCellValue('A30', 'Apartment ' . $apt);
         $sheet->setCellValue('A41', 'Apartment ' . $apt);
 
-        // Clear the example current-booking data.
+        // Clear example current-booking data.
         for ($row = 32; $row <= 37; $row++) {
             foreach (['A', 'B', 'C', 'D'] as $column) {
                 $sheet->setCellValue($column . $row, null);
             }
         }
 
-        // Clear the example future-booking data.
+        // Clear example future-booking data.
         for ($row = 43; $row <= 48; $row++) {
             foreach (['A', 'B', 'C', 'D'] as $column) {
                 $sheet->setCellValue($column . $row, null);
@@ -129,8 +131,7 @@ final class StatementPdfGenerator
         $currentBookings = $statement['income'] ?? [];
         $futureBookings = $statement['future_bookings'] ?? [];
 
-        // Expand the current bookings table if it contains
-        // more than the six rows in the original template.
+        // Expand current bookings if more than six records exist.
         $extraCurrentRows = max(
             0,
             count($currentBookings) - 6
@@ -145,8 +146,7 @@ final class StatementPdfGenerator
             );
         }
 
-        // Inserting current-booking rows moves the future
-        // bookings table further down the worksheet.
+        // Current-booking insertions move future bookings down.
         $futureStartRow = 43 + $extraCurrentRows;
 
         // Expand the future bookings table if necessary.
@@ -164,7 +164,7 @@ final class StatementPdfGenerator
             );
         }
 
-        // Populate all booking records.
+        // Populate booking records.
         $this->fillBookings(
             $sheet,
             $currentBookings,
@@ -177,10 +177,81 @@ final class StatementPdfGenerator
             $futureStartRow
         );
 
-        // Expand the print area to include inserted rows.
+        /*
+         * Insert carried-forward balances after Sub Total.
+         *
+         * Row 19 is the expenditure subtotal.
+         * Row 20 originally contains invoice charges.
+         *
+         */
+        $balances = $statement['balances'] ?? [];
+        $balanceRowCount = count($balances);
+
+        if ($balanceRowCount > 0) {
+            $sheet->insertNewRowBefore(20, $balanceRowCount);
+
+            foreach (array_values($balances) as $index => $balance) {
+                $row = 20 + $index;
+
+                $description = (string) (
+                    $balance['description'] ?? ''
+                );
+
+                $amount = (float) (
+                    $balance['amount'] ?? 0
+                );
+
+                // Copy the original row 20 cell formatting.
+                $sourceRow = 20 + $balanceRowCount;
+
+                foreach (['A', 'B', 'C', 'D'] as $column) {
+                    $sheet->duplicateStyle(
+                        $sheet->getStyle($column . $sourceRow),
+                        $column . $row
+                    );
+                }
+
+                // Description comes from the Balances worksheet.
+                $sheet->setCellValue(
+                    'A' . $row,
+                    $description
+                );
+
+                // Preserve the amount's original sign.
+                $sheet->setCellValue(
+                    'C' . $row,
+                    $amount
+                );
+
+                $sheet->getStyle('A' . $row)
+                    ->getAlignment()
+                    ->setWrapText(true)
+                    ->setVertical(Alignment::VERTICAL_CENTER);
+
+                $sheet->getStyle('C' . $row)
+                    ->getNumberFormat()
+                    ->setFormatCode('#,##0.00;-#,##0.00');
+
+                // Negative balance: red description and amount.
+                $color = $amount < 0 ? 'FF0000' : '000000';
+
+                foreach (['A', 'C'] as $column) {
+                    $sheet->getStyle($column . $row)
+                        ->getFont()
+                        ->getColor()
+                        ->setRGB($color);
+                }
+
+                $sheet->getRowDimension($row)
+                    ->setRowHeight(18);
+            }
+        }
+
+        // Include all inserted rows in the print area.
         $lastRow = 60 +
             $extraCurrentRows +
-            $extraFutureRows;
+            $extraFutureRows +
+            $balanceRowCount;
 
         $sheet->getPageSetup()
             ->setPaperSize(PageSetup::PAPERSIZE_A4)
@@ -227,8 +298,7 @@ final class StatementPdfGenerator
 
             $workbook->disconnectWorksheets();
 
-            // Use a separate LibreOffice profile for
-            // each PDF conversion.
+            // Use a separate LibreOffice profile per conversion.
             $profile = $directory . '/lo-profile';
 
             $command =
@@ -266,15 +336,13 @@ final class StatementPdfGenerator
         } finally {
             $workbook->disconnectWorksheets();
 
-            // Remove generated Excel/PDF files and
-            // the temporary LibreOffice profile.
+            // Remove generated files and LibreOffice profile.
             $this->removeDirectory($directory);
         }
     }
 
     /**
-     * Insert additional booking rows while preserving
-     * the original Excel template's formatting.
+     * Insert additional booking rows while preserving formatting.
      */
     private function expandBookingRows(
         Worksheet $sheet,
@@ -299,9 +367,7 @@ final class StatementPdfGenerator
 
             foreach (['A', 'B', 'C', 'D'] as $column) {
                 $sheet->duplicateStyle(
-                    $sheet->getStyle(
-                        $column . $copyFromRow
-                    ),
+                    $sheet->getStyle($column . $copyFromRow),
                     $column . $newRow
                 );
             }
