@@ -66,8 +66,18 @@ final class StatementPdfGenerator
 
         // Financial fields.
         $sheet->setCellValue(
+            'D13',
+            (float) ($totals['gross_rental_income'] ?? 0)
+        );
+
+        $sheet->setCellValue(
             'D14',
             -(float) ($totals['agency_commission'] ?? 0)
+        );
+
+        $sheet->setCellValue(
+            'D15',
+            (float) ($totals['commissionable_income'] ?? 0)
         );
 
         $sheet->setCellValue(
