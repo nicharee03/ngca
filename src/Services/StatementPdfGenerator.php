@@ -189,6 +189,14 @@ final class StatementPdfGenerator
             $futureStartRow
         );
 
+        // Update the Current Bookings total after inserting extra rows.
+        $currentBookingsTotalRow = 38 + $extraCurrentRows;
+
+        $sheet->setCellValue(
+            'D' . $currentBookingsTotalRow,
+            (float) ($totals['gross_rental_income'] ?? 0)
+        );
+
         /*
          * Insert carried-forward balances after Sub Total.
          *
