@@ -40,8 +40,11 @@ final class InvoicePdfGenerator
         $workbook = IOFactory::load($templatePath);
         $sheet = $workbook->getActiveSheet();
 
-        $sheet->setCellValue('D9', 'Invoice no.: Pending');
-        $sheet->setCellValue('D10', 'Date Created: ' . wp_date('d/m/Y'));
+        $sheet->setCellValue('C9', 'Invoice no.: Pending');
+        $sheet->setCellValue('C10', 'Date Created: ' . wp_date('d/m/Y'));
+
+        $sheet->setCellValue('D9', null);
+        $sheet->setCellValue('D10', null);
 
         $apt = (string) ($statement['apartment'] ?? '');
         $details = $statement['details'] ?? [];
@@ -119,10 +122,8 @@ final class InvoicePdfGenerator
 
             // Clear the template's example due date.
             // Do not invent a due date for new invoices.
-            $sheet->setCellValue(
-                'D14',
-                'Due Date:'
-            );
+            $sheet->setCellValue('C14', 'Due Date:');
+            $sheet->setCellValue('D14', null);
 
             /*
              * 2. Clear the three original invoice rows.
