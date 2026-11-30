@@ -49,17 +49,24 @@ final class OwnerPaymentReportGenerator
                 $sheet->setCellValue($cell, $heading);
             }
 
+            // Yellow report title.
+            $sheet->getStyle('A1:C1')->getFill()
+                ->setFillType(Fill::FILL_SOLID)
+                ->getStartColor()->setRGB('FFFF00');
+
             $sheet->getStyle('A1:E1')->getFont()
                 ->setBold(true)->setSize(14);
 
             $sheet->getRowDimension(1)->setRowHeight(25);
 
+            // Blue table headings.
             $sheet->getStyle('A2:E2')->getFont()
-                ->setBold(true);
+                ->setBold(true)
+                ->getColor()->setRGB('FFFFFF');
 
             $sheet->getStyle('A2:E2')->getFill()
                 ->setFillType(Fill::FILL_SOLID)
-                ->getStartColor()->setRGB('D9EAF7');
+                ->getStartColor()->setRGB('4472C4');
 
             $sheet->getStyle('A2:E2')->getAlignment()
                 ->setVertical(Alignment::VERTICAL_CENTER)
@@ -144,6 +151,19 @@ final class OwnerPaymentReportGenerator
                     $totalDuePence += $paymentPence;
                 }
 
+                // Alternating blue and white rows.
+                if ($row % 2 === 1) {
+                    $sheet->getStyle('A' . $row . ':E' . $row)
+                        ->getFill()
+                        ->setFillType(Fill::FILL_SOLID)
+                        ->getStartColor()->setRGB('DCE6F1');
+                }
+
+                // Dark blue-grey text.
+                $sheet->getStyle('A' . $row . ':E' . $row)
+                    ->getFont()
+                    ->getColor()->setRGB('243E50');
+
                 $row++;
             }
 
@@ -161,6 +181,7 @@ final class OwnerPaymentReportGenerator
                 $totalDuePence / 100
             );
 
+            // Negative amounts appear in red.
             $sheet->getStyle(
                 'C3:D' . $totalRow
             )->getNumberFormat()->setFormatCode(
@@ -172,9 +193,26 @@ final class OwnerPaymentReportGenerator
             )->getBorders()->getBottom()
                 ->setBorderStyle(Border::BORDER_HAIR);
 
+            // Highlight the totals row.
+            $sheet->getStyle(
+                'A' . $totalRow . ':E' . $totalRow
+            )->getFill()
+                ->setFillType(Fill::FILL_SOLID)
+                ->getStartColor()->setRGB('DCE6ED');
+
             $sheet->getStyle(
                 'A' . $totalRow . ':E' . $totalRow
             )->getFont()->setBold(true);
+
+            $sheet->getStyle(
+                'A' . $totalRow . ':E' . $totalRow
+            )->getFont()
+                ->getColor()->setRGB('243E50');
+
+            $sheet->getStyle(
+                'D' . $totalRow
+            )->getFont()
+                ->getColor()->setRGB('FF0000');
 
             $sheet->getStyle(
                 'A' . $totalRow . ':E' . $totalRow
