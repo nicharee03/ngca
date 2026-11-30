@@ -168,6 +168,8 @@ final class DataExtractor
     /**
      * Extract statement data grouped by apartment number.
      *
+     * Every apartment in the Apartment List is retained.
+     *
      * @return array<string, array<string, mixed>>
      */
     public function extractApartments(
@@ -175,15 +177,17 @@ final class DataExtractor
         string $bookingsPath
     ): array {
         $apartments = [];
+        $unknownApartments = [];
+        $ownerSheetsFound = 0;
 
-        // Extract apartment and owner information.
+        // 1. Read the Apartment List as the master list.
         $this->readWorkbook(
             $apartmentListPath,
             function (
                 array $headers,
                 Worksheet $sheet,
                 int $firstDataRow
-            ) use (&$apartments): void {
+            ) use (&$apartments, &$ownerSheetsFound): void {
                 if (!isset(
                     $headers['apt'],
                     $headers['firstname'],
@@ -191,6 +195,8 @@ final class DataExtractor
                 )) {
                     return;
                 }
+
+                $ownerSheetsFound++;
 
                 foreach (
                     $this->rows($sheet, $firstDataRow, $headers)
@@ -204,13 +210,19 @@ final class DataExtractor
                         continue;
                     }
 
-                    $apartments[$apt] ??= $this->emptyApartment($apt);
+                    if (isset($apartments[$apt])) {
+                        throw new RuntimeException(
+                            'Duplicate apartment in Apartment List: ' . $apt
+                        );
+                    }
+
+                    // Creates a statement even if there are no transactions.
+                    $apartments[$apt] = $this->emptyApartment($apt);
 
                     $apartments[$apt]['details'] = [
                         'salutation' => $row['salutation'] ?? null,
                         'first_name' => $row['firstname'] ?? null,
                         'last_name' => $row['lastname'] ?? null,
-                        'email' => $row['email'] ?? null,
                         'address_line_1' => $row['addressline1'] ?? null,
                         'address_line_2' => $row['adrdresline2']
                             ?? $row['addressline2']
@@ -238,14 +250,20 @@ final class DataExtractor
             }
         );
 
-        // Extract bookings and invoices.
+        if ($ownerSheetsFound === 0 || $apartments === []) {
+            throw new RuntimeException(
+                'No valid apartments were found in the Apartment List.'
+            );
+        }
+
+        // 2. Read transactions and reject unknown apartments.
         $this->readWorkbook(
             $bookingsPath,
             function (
                 array $headers,
                 Worksheet $sheet,
                 int $firstDataRow
-            ) use (&$apartments): void {
+            ) use (&$apartments, &$unknownApartments): void {
                 if (!isset($headers['apt'])) {
                     return;
                 }
@@ -268,7 +286,10 @@ final class DataExtractor
                         continue;
                     }
 
-                    $apartments[$apt] ??= $this->emptyApartment($apt);
+                    if (!isset($apartments[$apt])) {
+                        $unknownApartments[$apt] = true;
+                        continue;
+                    }
 
                     if ($type === 'income') {
                         $apartments[$apt]['income'][] = [
@@ -277,6 +298,7 @@ final class DataExtractor
                             'departure' => $row['departuredate'] ?? null,
                             'amount' => $row['amount'] ?? null,
                         ];
+
                     } elseif ($type === 'invoices') {
                         $apartments[$apt]['invoices'][] = [
                             'description' => $row['description'] ?? null,
@@ -285,6 +307,7 @@ final class DataExtractor
                             'vat' => $row['vat'] ?? null,
                             'gross' => $row['gross'] ?? null,
                         ];
+
                     } elseif ($type === 'future_income') {
                         $apartments[$apt]['future_bookings'][] = [
                             'confirmation' => $row['conf'] ?? null,
@@ -292,6 +315,7 @@ final class DataExtractor
                             'departure' => $row['departure'] ?? null,
                             'amount' => $row['netincome'] ?? null,
                         ];
+
                     } elseif ($type === 'balances') {
                         $apartments[$apt]['balances'][] = [
                             'description' => $row['text'] ?? '',
@@ -302,15 +326,25 @@ final class DataExtractor
             }
         );
 
+        // 3. Stop the entire batch if any apartment is missing.
+        if ($unknownApartments !== []) {
+            $missing = array_keys($unknownApartments);
+            sort($missing, SORT_NATURAL);
+
+            throw new RuntimeException(
+                'Following Apts need to be added and please reupload ' .
+                'the Apt List file once done: ' .
+                implode(', ', $missing)
+            );
+        }
+
         ksort($apartments, SORT_NATURAL);
 
         return $apartments;
     }
 
     /**
-     * Create a consistent record structure for an apartment.
-     *
-     * @return array<string, mixed>
+     * Create a consistent apartment record.
      */
     private function emptyApartment(string $apt): array
     {
@@ -325,9 +359,7 @@ final class DataExtractor
     }
 
     /**
-     * Read every sheet without relying on worksheet names.
-     *
-     * @param callable(array, Worksheet, int):void $callback
+     * Read every worksheet without relying on its name.
      */
     private function readWorkbook(
         string $path,
@@ -407,7 +439,7 @@ final class DataExtractor
     }
 
     /**
-     * Yield only the fields identified by the header row.
+     * Yield the fields identified by the header row.
      */
     private function rows(
         Worksheet $sheet,
@@ -449,7 +481,7 @@ final class DataExtractor
      * Identify dataset type from its columns.
      */
     private function detectType(array $headers): ?string
-    {   
+    {
         // Balances: Apt#, Text, Amount
         if (
             isset($headers['text']) &&

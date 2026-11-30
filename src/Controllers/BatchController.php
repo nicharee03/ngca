@@ -6,6 +6,7 @@ namespace NGCA\Controllers;
 
 use NGCA\Services\StatementPdfGenerator;
 use NGCA\Services\InvoicePdfGenerator;
+use NGCA\Services\OwnerPaymentReportGenerator;
 use RuntimeException;
 use Throwable;
 use ZipArchive;
@@ -347,6 +348,31 @@ final class BatchController
                 );
             }
 
+            // Add the owner payment report after the final apartment.
+            if ($next + 1 === $total) {
+                $paymentReport = (new OwnerPaymentReportGenerator())
+                    ->generate($statements, $month, $year);
+
+                $reportFilename = sprintf(
+                    '%s %d Owner Payment Report.xlsx',
+                    $monthName,
+                    $year
+                );
+
+                if (!$zip->addFromString(
+                    $reportFilename,
+                    $paymentReport
+                )) {
+                    $zip->close();
+
+                    throw new RuntimeException(
+                        'Could not add the owner payment report to ZIP.'
+                    );
+                }
+
+                unset($paymentReport);
+            }
+
             if (!$zip->close()) {
                 throw new RuntimeException(
                     'Could not finish writing the ZIP.'
@@ -477,14 +503,10 @@ final class BatchController
 
             $zip->close();
 
-            /*
-             * Each apartment must have:
-             * 1 owner statement PDF
-             * 1 invoice PDF
-             */
-            if ($entryCount !== $expectedApartments * 2) {
+            // Two PDFs per apartment, plus one Excel payment report.
+            if ($entryCount !== ($expectedApartments * 2) + 1) {
                 throw new RuntimeException(
-                    'The ZIP contains an unexpected number of PDFs.'
+                    'The ZIP contains an unexpected number of files.'
                 );
             }
 
