@@ -209,9 +209,10 @@ final class DataExtractor
             sort($missing, SORT_NATURAL);
 
             throw new RuntimeException(
-                'Following Apts need to be added and please reupload ' .
-                'the Apt List file once done: ' .
-                implode(', ', $missing)
+                'These apartments are in the Bookings & Invoices file ' .
+                'but not in the Apartment List: ' .
+                implode(', ', $missing) .
+                '. Add them to the Apartment List and upload both files again.'
             );
         }
 

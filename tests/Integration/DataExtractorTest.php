@@ -72,12 +72,18 @@ final class DataExtractorTest extends TestCase
             'Income' => [
                 self::INCOME_HEADERS,
                 ['023', 'C1', '2026-11-01', '2026-11-05', 500],
-                ['404', 'C2', '2026-11-01', '2026-11-05', 300],
+                ['512', 'C2', '2026-11-01', '2026-11-05', 300],
+                ['404', 'C3', '2026-11-01', '2026-11-05', 300],
+                ['404', 'C4', '2026-11-01', '2026-11-05', 100],
             ],
         ]);
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessageMatches('/\b404\b/');
+        $this->expectExceptionMessage(
+            'These apartments are in the Bookings & Invoices file ' .
+            'but not in the Apartment List: 404, 512. ' .
+            'Add them to the Apartment List and upload both files again.'
+        );
 
         (new DataExtractor())->extractApartments($owners, $bookings);
     }
