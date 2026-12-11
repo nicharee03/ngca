@@ -84,7 +84,9 @@ If any transaction refers to an apartment that is not in the Apartment List, the
 
 ### Apartment numbers
 
-Apartment references are normalised to three digits, so `#023,Two Bed+,Owner`, `Apartment 23`, `Flat 23` and `23` all become `023`.
+Apartment references are normalised to three digits, so `#023,Two Bed+,Owner`, `Apartment 23`, `Apt. 23`, `Flat 23` and `23` all become `023`. A lettered unit such as `23A` is not treated as `023`.
+
+In the Bookings & Invoices workbook, a row whose `Apt` cell can't be read **stops the upload**, and the error names the sheet and row. Skipping it would leave that money off the owner's statement. Rows with a blank `Apt` cell and totals rows (`Total`, `Subtotal`, `Grand Total`) are skipped.
 
 ## Calculations
 
@@ -145,7 +147,7 @@ Run the tests:
 composer test
 ```
 
-PHPUnit runs two suites: `tests/Unit` and `tests/Integration`. The integration tests for `DataExtractor` are placeholders for now and are marked incomplete.
+PHPUnit runs two suites: `tests/Unit` and `tests/Integration`. The integration tests build small workbooks in the temp directory, so they don't need the real templates or owner data.
 
 GitHub Actions ([.github/workflows/tests.yml](.github/workflows/tests.yml)) runs on every push and pull request to `main`. It checks the syntax of every PHP file and runs the test suite.
 

@@ -178,6 +178,7 @@ final class DataExtractor
     ): array {
         $apartments = [];
         $unknownApartments = [];
+        $unreadableRows = [];
         $ownerSheetsFound = 0;
 
         // 1. Read the Apartment List as the master list.
@@ -263,7 +264,11 @@ final class DataExtractor
                 array $headers,
                 Worksheet $sheet,
                 int $firstDataRow
-            ) use (&$apartments, &$unknownApartments): void {
+            ) use (
+                &$apartments,
+                &$unknownApartments,
+                &$unreadableRows
+            ): void {
                 if (!isset($headers['apt'])) {
                     return;
                 }
@@ -276,13 +281,27 @@ final class DataExtractor
 
                 foreach (
                     $this->rows($sheet, $firstDataRow, $headers)
-                    as $row
+                    as $rowNumber => $row
                 ) {
                     $apt = $this->normalizeApartment(
                         $row['apt'] ?? null
                     );
 
                     if ($apt === null) {
+                        // Skipping a transaction would silently change
+                        // an owner's payment, so only blank and
+                        // totals rows may be ignored.
+                        if (!$this->isIgnorableApartmentCell(
+                            $row['apt'] ?? null
+                        )) {
+                            $unreadableRows[] = sprintf(
+                                '%s row %d ("%s")',
+                                $sheet->getTitle(),
+                                $rowNumber,
+                                trim((string) $row['apt'])
+                            );
+                        }
+
                         continue;
                     }
 
@@ -326,7 +345,20 @@ final class DataExtractor
             }
         );
 
-        // 3. Stop the entire batch if any apartment is missing.
+        // 3. Stop the entire batch if any apartment number is unreadable.
+        if ($unreadableRows !== []) {
+            $shown = array_slice($unreadableRows, 0, 10);
+            $more = count($unreadableRows) - count($shown);
+
+            throw new RuntimeException(
+                'The apartment number could not be read in: ' .
+                implode('; ', $shown) .
+                ($more > 0 ? '; and ' . $more . ' more' : '') .
+                '. Correct the Apt column and upload again.'
+            );
+        }
+
+        // 4. Stop the entire batch if any apartment is missing.
         if ($unknownApartments !== []) {
             $missing = array_keys($unknownApartments);
             sort($missing, SORT_NATURAL);
@@ -463,7 +495,8 @@ final class DataExtractor
                 $result[$field] = $value;
             }
 
-            yield $result;
+            // Keyed by spreadsheet row number for error messages.
+            yield $rowNumber => $result;
         }
     }
 
@@ -529,7 +562,9 @@ final class DataExtractor
      * Examples:
      * "#023,Two Bed+,Owner" => "023"
      * "Apartment 23"       => "023"
+     * "Apt. 23"            => "023"
      * "23"                 => "023"
+     * "23A"                => null (a lettered unit is not apartment 023)
      */
     private function normalizeApartment(mixed $value): ?string
     {
@@ -540,7 +575,7 @@ final class DataExtractor
         $text = trim((string) $value);
 
         if (!preg_match(
-            '/^(?:#|apartment\s*|flat\s*)?(\d{1,4})(?=\D|$)/i',
+            '/^(?:#|apartment\s*|apt\.?\s*|flat\s*)?(\d{1,4})(?![a-z0-9])/i',
             $text,
             $matches
         )) {
@@ -554,5 +589,17 @@ final class DataExtractor
         }
 
         return str_pad($number, 3, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Whether a transaction row without an apartment number may be
+     * skipped: a blank cell or a totals row such as "Grand Total".
+     */
+    private function isIgnorableApartmentCell(mixed $value): bool
+    {
+        $text = trim((string) ($value ?? ''));
+
+        return $text === '' ||
+            preg_match('/^(?:grand\s+|sub\s*-?\s*)?totals?\b/i', $text) === 1;
     }
 }
