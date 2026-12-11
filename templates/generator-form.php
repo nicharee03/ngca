@@ -13,15 +13,6 @@ $status = isset($_GET['ngca_status'])
     ? sanitize_key(wp_unslash($_GET['ngca_status']))
     : '';
 
-$hasAnalysis = isset($_GET['ngca_analysis'])
-    && absint($_GET['ngca_analysis']) === 1
-    && isset(
-        $_GET['ngca_owner_count'],
-        $_GET['ngca_apartment_count'],
-        $_GET['ngca_matched'],
-        $_GET['ngca_missing']
-    );
-
 $message = isset($_GET['ngca_message'])
     ? sanitize_text_field(wp_unslash($_GET['ngca_message']))
     : 'The upload failed.';
@@ -40,18 +31,6 @@ $monthNames = [
     11 => 'November',
     12 => 'December',
 ];
-
-$reportFields = [
-    'ngca_owner_count' => 'Owners',
-    'ngca_apartment_count' => 'Apartments',
-    'ngca_matched' => 'Matched apartments',
-    'ngca_missing' => 'Apartments missing an owner',
-    'ngca_duplicates' => 'Duplicate owner entries',
-    'ngca_ambiguous' => 'Apartments with ambiguous owners',
-    'ngca_income_count' => 'Income records',
-    'ngca_invoice_count' => 'Invoice records',
-    'ngca_future_count' => 'Future booking records',
-];
 ?>
 
 <main class="ngca-app">
@@ -67,38 +46,7 @@ $reportFields = [
         >
     </header>
 
-    <?php if ($status === 'success' && $hasAnalysis) : ?>
-
-        <div class="ngca-result" role="status">
-            <strong>Spreadsheet analysis complete</strong>
-
-            <?php foreach ($reportFields as $key => $label) : ?>
-                <p>
-                    <?php echo esc_html($label); ?>:
-                    <strong>
-                        <?php echo esc_html(
-                            (string) absint($_GET[$key] ?? 0)
-                        ); ?>
-                    </strong>
-                </p>
-            <?php endforeach; ?>
-
-            <?php
-            $problemCount =
-                absint($_GET['ngca_missing'] ?? 0) +
-                absint($_GET['ngca_ambiguous'] ?? 0);
-            ?>
-
-            <?php if ($problemCount > 0) : ?>
-                <p>
-                    Some apartments have missing or ambiguous
-                    owner details. These must be resolved
-                    before generating statements.
-                </p>
-            <?php endif; ?>
-        </div>
-
-    <?php elseif ($status === 'error') : ?>
+    <?php if ($status === 'error') : ?>
 
         <div class="ngca-error" role="alert">
             <?php echo esc_html($message); ?>

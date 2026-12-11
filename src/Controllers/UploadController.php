@@ -39,23 +39,6 @@ final class UploadController
         $redirect = remove_query_arg([
             'ngca_status',
             'ngca_message',
-            'ngca_apt_rows',
-            'ngca_payment_rows',
-            'ngca_sheet_count',
-            'ngca_total_rows',
-            'ngca_owner_rows',
-            'ngca_booking_rows',
-            'ngca_analysis',
-            'ngca_owner_count',
-            'ngca_apartment_count',
-            'ngca_matched',
-            'ngca_missing',
-            'ngca_duplicates',
-            'ngca_ambiguous',
-            'ngca_income_count',
-            'ngca_invoice_count',
-            'ngca_future_count',
-            'ngca_calculated_count',
             'ngca_job',
         ], $redirect);
 
