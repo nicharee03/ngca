@@ -41,7 +41,7 @@ final class LoginController
         <div class="ngca-login-card">
             <img
                 class="ngca-login-logo"
-                src="<?php echo esc_url('https://staging.ngch.uk/wp-content/uploads/2026/11/ngca-logo-centred.png'); ?>"
+                src="<?php echo esc_url(NGCA_PLUGIN_URL . 'assets/images/ngca-logo-centred.svg'); ?>"
                 alt="NGCA"
             >
             <p class="ngca-login-subtitle">Staff Portal</p>
