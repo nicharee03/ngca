@@ -123,6 +123,158 @@ final class DataExtractorTest extends TestCase
         (new DataExtractor())->extractApartments($owners, $bookings);
     }
 
+    public function testEachSheetTypeIsDetectedAndMapped(): void
+    {
+        $owners = $this->ownersWorkbook(['023']);
+
+        $bookings = $this->workbook([
+            'Income' => [
+                self::INCOME_HEADERS,
+                ['023', 'C1', '2026-11-01', '2026-11-05', 500],
+            ],
+            'Invoices' => [
+                ['Apt', 'Description', 'Qnty', 'Net', 'VAT', 'Gross'],
+                ['023', 'Cleaning', 2, 50, 10, 60],
+            ],
+            'Future' => [
+                ['Apt', 'Conf.#', 'Arrival', 'Departure', 'Net Income'],
+                ['023', 'F1', '2026-12-01', '2026-12-03', 300],
+            ],
+            'Balances' => [
+                ['Apt', 'Text', 'Amount'],
+                ['023', 'Brought forward', -25],
+            ],
+            // Unrecognised sheets are ignored, even with unknown Apts.
+            'Notes' => [
+                ['Apt', 'Comment'],
+                ['999', 'Not a transaction'],
+            ],
+        ]);
+
+        $apt = (new DataExtractor())
+            ->extractApartments($owners, $bookings)['023'];
+
+        $this->assertEquals([[
+            'confirmation' => 'C1',
+            'arrival' => '2026-11-01',
+            'departure' => '2026-11-05',
+            'amount' => 500,
+        ]], $apt['income']);
+
+        $this->assertEquals([[
+            'description' => 'Cleaning',
+            'quantity' => 2,
+            'net' => 50,
+            'vat' => 10,
+            'gross' => 60,
+        ]], $apt['invoices']);
+
+        $this->assertEquals([[
+            'confirmation' => 'F1',
+            'arrival' => '2026-12-01',
+            'departure' => '2026-12-03',
+            'amount' => 300,
+        ]], $apt['future_bookings']);
+
+        $this->assertEquals([[
+            'description' => 'Brought forward',
+            'amount' => -25,
+        ]], $apt['balances']);
+    }
+
+    public function testHeaderRowBelowTitleAndHeadingVariantsAreFound(): void
+    {
+        $owners = $this->workbook([
+            'Owners' => [
+                ['NGCA Apartment List'],
+                [],
+                ['APT #', 'first name', 'Last-Name', 'Email Address', 'Mobile Number'],
+                ['023', 'Ada', 'Lovelace', 'ada@example.com', '07700 900000'],
+            ],
+        ]);
+
+        $bookings = $this->workbook([
+            'Income' => [
+                ['November bookings'],
+                ['apt', 'CONFIRMATION', 'ARRIVAL-DATE', 'departure_date', 'Amount'],
+                ['023', 'C1', '2026-11-01', '2026-11-05', 500],
+            ],
+        ]);
+
+        $apt = (new DataExtractor())
+            ->extractApartments($owners, $bookings)['023'];
+
+        $this->assertSame('Ada', $apt['details']['first_name']);
+        $this->assertSame('Lovelace', $apt['details']['last_name']);
+        $this->assertSame('ada@example.com', $apt['details']['email']);
+        $this->assertSame('07700 900000', $apt['details']['phone']);
+        $this->assertCount(1, $apt['income']);
+    }
+
+    public function testDuplicateApartmentInAptListIsRejected(): void
+    {
+        // "23" normalises to 023, so this is a duplicate.
+        $owners = $this->ownersWorkbook(['023', '23']);
+
+        $bookings = $this->workbook([
+            'Income' => [self::INCOME_HEADERS],
+        ]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage(
+            'Duplicate apartment in Apartment List: 023'
+        );
+
+        (new DataExtractor())->extractApartments($owners, $bookings);
+    }
+
+    public function testAptListWithoutOwnerColumnsIsRejected(): void
+    {
+        $owners = $this->workbook([
+            'Owners' => [
+                ['Apt', 'Name'],
+                ['023', 'Ada Lovelace'],
+            ],
+        ]);
+
+        $bookings = $this->workbook([
+            'Income' => [self::INCOME_HEADERS],
+        ]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage(
+            'No valid apartments were found in the Apartment List.'
+        );
+
+        (new DataExtractor())->extractApartments($owners, $bookings);
+    }
+
+    public function testUnreadableRowListIsCappedAtTen(): void
+    {
+        $owners = $this->ownersWorkbook(['023']);
+
+        $rows = [self::INCOME_HEADERS];
+
+        // Spreadsheet rows 2 to 13 are all unreadable.
+        for ($i = 1; $i <= 12; $i++) {
+            $rows[] = ['Studio ' . $i, 'C' . $i, '2026-11-01', '2026-11-05', 100];
+        }
+
+        $bookings = $this->workbook(['Income' => $rows]);
+
+        try {
+            (new DataExtractor())->extractApartments($owners, $bookings);
+            $this->fail('Expected the upload to be rejected.');
+        } catch (RuntimeException $error) {
+            $message = $error->getMessage();
+
+            $this->assertStringContainsString('Income row 2 ', $message);
+            $this->assertStringContainsString('Income row 11 ', $message);
+            $this->assertStringNotContainsString('Income row 12 ', $message);
+            $this->assertStringContainsString('; and 2 more.', $message);
+        }
+    }
+
     public function testBlankAndTotalRowsAreSkipped(): void
     {
         $owners = $this->ownersWorkbook(['023']);
